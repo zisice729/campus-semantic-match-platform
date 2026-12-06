@@ -1,8 +1,6 @@
-import "dotenv/config";
 import app from "./app";
+import { env } from "./config/env";
 
-const port = Number(process.env.PORT ?? 3000);
-
-app.listen(port, () => {
-  console.log(`Campus semantic match backend is running on port ${port}`);
+app.listen(env.PORT, () => {
+  console.log("Campus semantic match backend is running on port " + env.PORT);
 });
