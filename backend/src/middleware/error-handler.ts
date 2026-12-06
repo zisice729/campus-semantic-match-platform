@@ -1,5 +1,6 @@
 import type { ErrorRequestHandler } from "express";
 import { ZodError } from "zod";
+import { AppError } from "../common/app-error";
 
 export const errorHandler: ErrorRequestHandler = (error, request, response, next) => {
   if (response.headersSent) {
@@ -12,6 +13,15 @@ export const errorHandler: ErrorRequestHandler = (error, request, response, next
       code: 40001,
       message: "请求参数校验失败",
       data: error.flatten()
+    });
+    return;
+  }
+
+  if (error instanceof AppError) {
+    response.status(error.status).json({
+      code: error.code,
+      message: error.message,
+      data: null
     });
     return;
   }
