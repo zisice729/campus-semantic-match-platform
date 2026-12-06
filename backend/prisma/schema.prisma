@@ -7,4 +7,224 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// 业务表将在数据库设计阶段加入。
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum ItemStatus {
+  PROCESSING
+  AVAILABLE
+  RESERVED
+  HANDED_OVER
+  OFFLINE
+  REJECTED
+}
+
+enum ExtractionStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  NEED_MANUAL
+  FAILED
+}
+
+enum DemandStatus {
+  ACTIVE
+  MATCHED
+  OFFLINE
+}
+
+enum MatchTaskStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  DEGRADED
+  FAILED
+}
+
+enum MatchResultStatus {
+  AVAILABLE
+  FEEDBACK
+  SELECTED
+  COMPLETED
+}
+
+enum HandoverStatus {
+  PENDING_SELLER
+  CONFIRMED
+  REJECTED
+  CANCELLED
+  COMPLETED
+}
+
+model User {
+  id              BigInt     @id @default(autoincrement())
+  studentNo       String?    @unique @map("student_no") @db.VarChar(32)
+  email           String     @unique @db.VarChar(128)
+  nickname        String?    @db.VarChar(64)
+  avatarUrl       String?    @map("avatar_url") @db.VarChar(512)
+  role            UserRole   @default(USER)
+  status          UserStatus @default(ACTIVE)
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+
+  items           Item[]
+  demands         Demand[]
+  matchTasks      MatchTask[]
+  buyerHandovers  Handover[] @relation("buyerHandovers")
+  sellerHandovers Handover[] @relation("sellerHandovers")
+
+  @@map("users")
+  @@index([status, createdAt])
+}
+
+model EmailCode {
+  id        BigInt    @id @default(autoincrement())
+  email     String    @db.VarChar(128)
+  codeHash  String    @map("code_hash") @db.VarChar(128)
+  expireAt  DateTime  @map("expire_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@map("email_codes")
+  @@index([email, createdAt])
+}
+
+model Item {
+  id               BigInt           @id @default(autoincrement())
+  sellerId         BigInt           @map("seller_id")
+  title            String           @db.VarChar(128)
+  description      String           @db.Text
+  category         String?          @db.VarChar(64)
+  price            Decimal?         @db.Decimal(10, 2)
+  conditionText    String?          @map("condition_text") @db.VarChar(64)
+  scenarios        Json?
+  attributes       Json?
+  keywords         Json?
+  extractionStatus ExtractionStatus @default(PENDING) @map("extraction_status")
+  status           ItemStatus       @default(PROCESSING)
+  handoverLocation String?          @map("handover_location") @db.VarChar(255)
+  version          Int              @default(0)
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  seller      User        @relation(fields: [sellerId], references: [id])
+  images      ItemImage[]
+  matchResults MatchResult[]
+  handovers   Handover[]
+
+  @@map("items")
+  @@index([sellerId, status])
+  @@index([category, status])
+  @@index([status, createdAt])
+  @@fulltext([title, description])
+}
+
+model ItemImage {
+  id        BigInt   @id @default(autoincrement())
+  itemId    BigInt   @map("item_id")
+  imageUrl  String   @map("image_url") @db.VarChar(512)
+  sortNo    Int      @default(0) @map("sort_no")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@map("item_images")
+  @@index([itemId, sortNo])
+}
+
+model Demand {
+  id          BigInt       @id @default(autoincrement())
+  userId      BigInt       @map("user_id")
+  description String       @db.Text
+  category    String?      @db.VarChar(64)
+  scenarios   Json?
+  attributes  Json?
+  keywords    Json?
+  status      DemandStatus @default(ACTIVE)
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  user       User          @relation(fields: [userId], references: [id])
+  matchTasks MatchTask[]
+  matchResults MatchResult[]
+  handovers Handover[]
+
+  @@map("demands")
+  @@index([userId, status])
+  @@index([category, status])
+}
+
+model MatchTask {
+  id           BigInt          @id @default(autoincrement())
+  taskNo       String          @unique @map("task_no") @db.VarChar(64)
+  demandId     BigInt          @map("demand_id")
+  userId       BigInt          @map("user_id")
+  status       MatchTaskStatus @default(PENDING)
+  recallCount  Int             @default(0) @map("recall_count")
+  rerankCount  Int             @default(0) @map("rerank_count")
+  retryCount   Int             @default(0) @map("retry_count")
+  errorMessage String?         @map("error_message") @db.VarChar(512)
+  startedAt    DateTime?       @map("started_at")
+  finishedAt   DateTime?       @map("finished_at")
+  createdAt    DateTime        @default(now()) @map("created_at")
+
+  demand  Demand        @relation(fields: [demandId], references: [id])
+  user    User          @relation(fields: [userId], references: [id])
+  results MatchResult[]
+
+  @@map("match_tasks")
+  @@index([userId, createdAt])
+  @@index([demandId, createdAt])
+}
+
+model MatchResult {
+  id          BigInt            @id @default(autoincrement())
+  taskId      BigInt            @map("task_id")
+  demandId    BigInt            @map("demand_id")
+  itemId      BigInt            @map("item_id")
+  recallScore Decimal?          @map("recall_score") @db.Decimal(8, 6)
+  rerankScore Decimal?          @map("rerank_score") @db.Decimal(8, 6)
+  finalRank   Int?              @map("final_rank")
+  reason      String?           @db.VarChar(1024)
+  status      MatchResultStatus @default(AVAILABLE)
+  createdAt   DateTime          @default(now()) @map("created_at")
+
+  task   MatchTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  demand Demand    @relation(fields: [demandId], references: [id])
+  item   Item      @relation(fields: [itemId], references: [id])
+
+  @@unique([taskId, itemId])
+  @@map("match_results")
+  @@index([demandId, finalRank])
+}
+
+model Handover {
+  id          BigInt         @id @default(autoincrement())
+  itemId      BigInt         @map("item_id")
+  demandId    BigInt         @map("demand_id")
+  buyerId     BigInt         @map("buyer_id")
+  sellerId    BigInt         @map("seller_id")
+  location    String         @db.VarChar(255)
+  plannedAt   DateTime?      @map("planned_at")
+  status      HandoverStatus @default(PENDING_SELLER)
+  confirmedAt DateTime?      @map("confirmed_at")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  item   Item   @relation(fields: [itemId], references: [id])
+  demand Demand @relation(fields: [demandId], references: [id])
+  buyer  User   @relation("buyerHandovers", fields: [buyerId], references: [id])
+  seller User   @relation("sellerHandovers", fields: [sellerId], references: [id])
+
+  @@map("handovers")
+  @@index([buyerId, createdAt])
+  @@index([sellerId, createdAt])
+  @@index([itemId, status])
+}
